@@ -1,0 +1,824 @@
+-- PSX menu. Working: auto farm, anti AFK, 3D off, FPS cap. Every other control only changes its look.
+-- Auto farm uses the game's Library; no files, HTTP, hooks or key system.
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local WINDOW, SECTION = Color3.fromRGB(16, 16, 18), Color3.fromRGB(23, 23, 26)
+local CONTROL, LINE = Color3.fromRGB(33, 33, 37), Color3.fromRGB(52, 52, 58)
+local TEXT, DIM = Color3.fromRGB(215, 215, 220), Color3.fromRGB(130, 130, 140)
+local PINK, RED = Color3.fromRGB(255, 40, 110), Color3.fromRGB(200, 65, 65)
+local W, H, SIDE, ROW = 570, 420, 130, 24
+
+-- Item syntax: "[x" checkbox, "!a" START/STOP, "=a|b" buttons, "*a|b" pick one,
+-- ">a|b" cycle on click, "_hint:value" text box, anything else is a label.
+-- A panel is { title, items... }; a page is { name, left panels, right panels }.
+local TABS = {
+    { "PLAY" },
+    { "🥚 Hatch", "Pick an egg and press START",
+        { "Main",
+            { { "Main", "[Skip Anim", "[TP to egg", "[Auto interval", "[Anti-AFK", "_Delay (sec):0.2",
+                "*Slow|Normal|Fast|Auto", "_Buy limit (0=off):50", "=10|100|No limit",
+                ">Hatch: x1|Hatch: x3|Hatch: x8", "=Octuple: open shop" } },
+            { { "Status", "Bought: 0   Failed: 0", "Idle", "[Stay at egg", "[Skip ping" },
+              { "Auto Hatch", "=NEAREST EGG", ">Egg: pick one|Egg: (demo)", "!START" } } },
+        { "Extra",
+            { { "Hatch until", "_Name / rarity:huge", "!START" },
+              { "Egg fallback", "[Switch egg when broke", ">pick fallback egg|(demo)" } },
+            { { "Egg odds", "Pick an egg", "=Odds|Missing" } } } },
+    { "🌾 Farm", "Choose a zone and farm it",
+        { "Main",
+            { { "Location", ">World: (demo)", ">Zone: pick one|Zone: (demo)", "=Teleport to zone" },
+              { "Targets", "[Farm coins", "[Break chests", "[Chests first", "[Move to targets",
+                "[Prioritize boss chests" },
+              { "Progress", "[Auto unlock zones", "[Auto best zone" } },
+            { { "Farm", "[Split pets", "!START", "Idle", "Broken: 0 coins, 0 chests", ">Chest: any" } } },
+        { "Extra",
+            { { "Beginner mode", "!START beginner mode", "[Collect drops" },
+              { "Sleep timer", "_Stop after (min):60", "!START timer" } },
+            { { "Income", "Coins: -", "Diamonds: -" } } } },
+    { "⚙️ Craft", "Boosts and pet machines",
+        { "Main",
+            { { "Luck boosts", "[Super Lucky", "[Ultra Lucky", "[Triple Coins", "[Triple Damage",
+                "[Buy missing", "_Keep diamonds:0" },
+              { "Pet filter", "_Pet ids:", "_Rarities:", "_Min chance %:0" } },
+            { { "Machines", "[Golden", "[Rainbow", "[Dark Matter", "[Fuse", "!START" } } } },
+    { "🎁 Claim", "Collect your rewards",
+        { "Main",
+            { { "Rewards", "[Rank rewards", "[VIP rewards", "[Pet collection tier", "=Claim now",
+                "[Auto claim" } },
+            { { "Gifts and timed rewards", "[RECORD claim", "[Auto claim", "=Clear recorded" } } } },
+    { "💎 Exchange", "Turn coins into diamonds",
+        { "Main",
+            { { "Diamond Packs", "=Refresh", ">Tier 1|Tier 2|Tier 3|Tier 4" } },
+            { { "Exchange", "_Times (0=repeat):1", "_Keep this much:0", "_Delay (sec):0.5",
+                "*Slow|Normal|Fast|Max|Auto", "!START" } } },
+        { "Auto",
+            { { "Auto Exchange", "[RECORD exchange", "!START auto exchange" } },
+            { { "Recorded Calls", "Nothing recorded" } } },
+        { "Trade",
+            { { "You give", "_Pet name:", "=Add|Clear" }, { "Deal check", "_Set value:", "=Set|Reload" } },
+            { { "You get", "_Pet name:", "=Add|Clear" } } } },
+    { "⭐ Helper", "Auto equip, enchant and hatch log",
+        { "Main",
+            { { "Auto Equip", "[Auto equip best" },
+              { "Auto Enchant", "=Record enchant", "_Stop on:", "_Max tries:10", "!START" } },
+            { { "Hatch Log", "_Words:legendary, huge", "Hatch some eggs...", "=Reset log" } } },
+        { "Pets",
+            { { "Search pets", "_Name:", "_Rarity:", "=Gold|Rainbow|Dark", "=Search" } },
+            { { "Auto rename", "[Rename hatches", "_Words:huge", "_New name:" },
+              { "Hatch alerts", "[Sound + popup", "_Words:huge" } } },
+        { "Sort",
+            { { "Sorted inventory", ">By: Rarity|By: Value|By: Type", "=Refresh" } },
+            { { "Delete queue", "=Queue|Empty|Delete" } } },
+        { "Loadouts",
+            { { "Activity loadouts", ">farm: no team", ">hatch: no team", ">boss: no team",
+                ">trade: no team", "[Equip on start" } }, {} } },
+    { "PLAYER" },
+    { "🛡️ Protect", "Pets that are never deleted",
+        { "Main",
+            { { "Delete Protection", "_Pet id:", "=Protect this id|Remove" },
+              { "Delete duplicates", "_Keep per type:3", "=Preview|Delete" } },
+            { { "Protection", "[Hide other players", "[Anti staff", ">On staff: Hop|On staff: Leave" },
+              { "Staff Filters", "_Role words:mod,admin,staff", "_Group ids:", "_Names:" } } } },
+    { "➕ Teleport+", "Teleport and teams",
+        { "Main",
+            { { "Worlds", ">World: (demo)", "=Previous zone" } },
+            { { "Zones", "Tap a world, then a zone" } } },
+        { "Teams",
+            { { "Pets", "_Team name:", "=Save|Use equipped|Clear" } },
+            { { "Saved Teams", "No saved teams" } } },
+        { "Players",
+            { { "Players and pets", "_Find pet:", "=Refresh|Go to" } }, {} },
+        { "Finder",
+            { { "Pet finder", "_Pet:huge", "=This server", "!START server search" } }, {} } },
+    { "OPTIONS" },
+    { "🛠️ Settings", "Performance",
+        { "Main",
+            { { "Performance", "[Potato Mode", "[3D World off" },
+              { "Overlay", "[Show overlay" } },
+            { { "Interface", ">Font: Code|Font: Gotham", "[Rounded corners" } } } },
+    { "🎮 Controls", "Speed and keys",
+        { "Main",
+            { { "Potato Mode", ">Potato: Off|Potato: Visual|Potato: Aggressive|Potato: Ultra" },
+              { "Key Binds", "Show/hide window: Insert", "All switches off: Delete" } },
+            { { "Free camera", "[Free camera" } } } },
+    { "🔧 Extras", "Config, alerts and session stats",
+        { "Main",
+            { { "Alerts and stop", "[Webhook notify", "=Test", "_Notify words:huge", "_Stop at gems:0" },
+              { "Config", "=Save now|Load" } },
+            { { "Farm > hatch cycle", "[Enable cycle", "_Hatch at gems:0", "_Buys per cycle:10" },
+              { "FPS changer", "*15|30|60|144|Max" },
+              { "Session", "[Stats window", "=Reset session" } } },
+        { "Queue",
+            { { "Task queue", "_Step:hatch 500", "!START queue" } }, {} },
+        { "Macro",
+            { { "Macro recorder", "=Record|Play|Clear" } },
+            { { "Background mode", "[Background", "[On when unfocused" } } } },
+    { "🔬 Debug", "Testing tools",
+        { "Main",
+            { { "Tools", "=Dump library keys", "[Hatch timing" }, { "Session info", "FPS: -", "Ping: -" } },
+            { { "Output", "Nothing yet", "=Copy|Clear" } } } },
+}
+
+local old = PlayerGui:FindFirstChild("PSXHatch")
+if old then old:Destroy() end
+local gui = Instance.new("ScreenGui")
+gui.Name = "PSXHatch"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 100
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local resets = {} -- one per control that can be "on"
+local controls = {} -- "tab/name" -> first control with that name
+
+local function make(class, parent, x, y, w, h, text)
+    local item = Instance.new(class)
+    item.Position = UDim2.fromOffset(x, y)
+    item.Size = UDim2.fromOffset(w, h)
+    item.BackgroundColor3 = CONTROL
+    item.BorderSizePixel = 0
+    if class == "TextButton" or class == "TextLabel" or class == "TextBox" then
+        item.Font = Enum.Font.Code
+        item.TextSize = 12
+        item.TextColor3 = TEXT
+        item.TextTruncate = Enum.TextTruncate.AtEnd
+        item.Text = text or ""
+    end
+    item.Parent = parent
+    return item
+end
+local function outline(item)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = LINE
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = item
+end
+local function button(parent, x, y, w, h, text, click)
+    local item = make("TextButton", parent, x, y, w, h, text)
+    outline(item)
+    if click then item.Activated:Connect(function() click(item) end) end
+    return item
+end
+local function label(parent, x, y, w, h, text, color)
+    local item = make("TextLabel", parent, x, y, w, h, text)
+    item.BackgroundTransparency = 1
+    item.TextXAlignment = Enum.TextXAlignment.Left
+    if color then item.TextColor3 = color end
+    return item
+end
+local function toggle(item, paint, entry)
+    local on = false
+    local function set(value)
+        local was = on
+        on = value
+        paint(on)
+        if entry and entry.changed and was ~= value then entry.changed(value) end
+    end
+    if entry then entry.set, entry.get = set, function() return on end end
+    item.Activated:Connect(function() set(not on) end)
+    table.insert(resets, function() set(false) end)
+    set(false)
+end
+
+local current_tab = ""
+local function register(name, item)
+    local entry = { item = item }
+    local key = current_tab .. "/" .. name
+    controls[key] = controls[key] or entry
+    return entry
+end
+
+local function add_item(panel, spec, y, w)
+    local kind, rest = string.sub(spec, 1, 1), string.sub(spec, 2)
+    local inner = w - 12
+    if kind == "[" then
+        local item = make("TextButton", panel, 6, y, inner, 20)
+        item.BackgroundTransparency = 1
+        item.TextXAlignment = Enum.TextXAlignment.Left
+        toggle(item, function(on)
+            item.Text = (on and "[x] " or "[  ] ") .. rest
+            item.TextColor3 = on and PINK or TEXT
+        end, register(rest, item))
+    elseif kind == "!" then
+        local item = button(panel, 6, y, inner, 22, rest)
+        toggle(item, function(on)
+            item.Text = on and (string.gsub(rest, "START", "STOP")) or rest
+            item.BackgroundColor3 = on and RED or PINK
+        end, register(rest, item))
+    elseif kind == "=" or kind == "*" then
+        local names = string.split(rest, "|")
+        local width = math.floor((inner - (#names - 1) * 2) / #names)
+        local picks = {}
+        for i, name in ipairs(names) do
+            local entry
+            local item = button(panel, 6 + (i - 1) * (width + 2), y, width, 22, name, function(self)
+                if entry.click then entry.click() end
+                if kind == "*" then
+                    for _, other in ipairs(picks) do
+                        other.BackgroundColor3 = other == self and PINK or CONTROL
+                    end
+                else
+                    self.BackgroundColor3 = PINK
+                    task.delay(0.15, function() self.BackgroundColor3 = CONTROL end)
+                end
+            end)
+            entry = register(name, item)
+            item.TextSize = 11
+            table.insert(picks, item)
+        end
+        if kind == "*" then
+            table.insert(resets, function()
+                for _, item in ipairs(picks) do item.BackgroundColor3 = CONTROL end
+            end)
+        end
+    elseif kind == ">" then
+        local values, index = string.split(rest, "|"), 1
+        local entry
+        local item = button(panel, 6, y, inner, 22, values[1], function(self)
+            if entry.click then return entry.click() end
+            index = index % #values + 1
+            self.Text = values[index]
+        end)
+        entry = register(values[1], item)
+    elseif kind == "_" then
+        local hint, value = string.match(rest, "^(.-):(.*)$")
+        label(panel, 6, y, inner - 76, 20, hint)
+        local box = make("TextBox", panel, w - 76, y, 70, 20, value)
+        box.ClearTextOnFocus = false
+        outline(box)
+    else
+        register(spec, label(panel, 6, y, inner, 20, spec))
+    end
+end
+
+local function add_column(page, panels, x, w)
+    local y = 2
+    for _, spec in ipairs(panels) do
+        local height = 24 + (#spec - 1) * ROW + 2
+        local panel = make("Frame", page, x, y, w, height)
+        panel.BackgroundColor3 = SECTION
+        outline(panel)
+        make("Frame", panel, 0, 0, w, 1).BackgroundColor3 = PINK
+        label(panel, 0, 3, w, 18, spec[1]).TextXAlignment = Enum.TextXAlignment.Center
+        for i = 2, #spec do add_item(panel, spec[i], 24 + (i - 2) * ROW, w) end
+        y = y + height + 6
+    end
+    return y
+end
+
+local frame = make("Frame", gui, 0, 0, W + 4, H)
+frame.AnchorPoint = Vector2.new(0.5, 0.5)
+frame.Position = UDim2.fromScale(0.5, 0.5)
+frame.BackgroundColor3 = WINDOW
+frame.Active = true
+outline(frame)
+local title = label(frame, 8, 0, 370, 26, "Pet Simulator X OG   (Insert = hide)")
+title.Active = true
+local body = make("Frame", frame, 0, 26, W + 4, H - 26)
+body.BackgroundTransparency = 1
+
+-- title bar: Turbo and Auto limit are visual only
+local turbo = button(frame, 394, 3, 44, 20, "Turbo")
+toggle(turbo, function(on) turbo.BackgroundColor3 = on and PINK or CONTROL end)
+local limit = button(frame, 442, 3, 96, 20, "")
+toggle(limit, function(on)
+    limit.Text = "Auto limit: " .. (on and "ON" or "OFF")
+    limit.BackgroundColor3 = on and PINK or CONTROL
+end)
+button(frame, 542, 3, 24, 20, "-", function(self)
+    body.Visible = not body.Visible
+    frame.Size = UDim2.fromOffset(W + 4, body.Visible and H or 26)
+    self.Text = body.Visible and "-" or "+"
+end)
+
+local side = make("ScrollingFrame", body, 0, 0, SIDE, H - 26)
+side.BackgroundTransparency = 1
+side.ScrollBarThickness = 3
+local heading = label(body, SIDE + 8, 2, 140, 22, "", PINK)
+local about = label(body, SIDE + 150, 2, 280, 22, "", DIM)
+about.TextSize = 11
+
+local shown, shown_button, tab_buttons = nil, nil, {}
+local function show(page, sub_button)
+    if shown then shown.Visible = false end
+    if shown_button then shown_button.TextColor3 = TEXT end
+    shown, shown_button = page, sub_button
+    page.Visible = true
+    if sub_button then sub_button.TextColor3 = PINK end
+end
+
+local side_y, first_open = 4, nil
+for _, tab in ipairs(TABS) do
+    if #tab == 1 then
+        label(side, 10, side_y, SIDE - 16, 18, tab[1], DIM).TextSize = 10
+        side_y = side_y + 18
+    else
+        current_tab = tab[1]
+        local subs, pages = {}, {}
+        for i = 3, #tab do
+            local sub = tab[i]
+            local page = make("ScrollingFrame", body, SIDE + 6, 50, 432, H - 26 - 54)
+            page.BackgroundTransparency = 1
+            page.ScrollBarThickness = 4
+            page.Visible = false
+            local bottom = math.max(add_column(page, sub[2], 0, 210), add_column(page, sub[3], 216, 210))
+            page.CanvasSize = UDim2.fromOffset(0, bottom)
+            pages[i - 2] = page
+            if #tab > 3 then
+                local sub_button = button(body, SIDE + 6 + (i - 3) * 68, 26, 65, 20, sub[1])
+                sub_button.Visible = false
+                sub_button.Activated:Connect(function() show(page, sub_button) end)
+                subs[i - 2] = sub_button
+            end
+        end
+        local side_button = make("TextButton", side, 6, side_y, SIDE - 12, 22, "  " .. tab[1])
+        side_button.TextXAlignment = Enum.TextXAlignment.Left
+        side_button.BackgroundTransparency = 1
+        side_y = side_y + 24
+        local function open()
+            for _, entry in ipairs(tab_buttons) do
+                entry.button.BackgroundTransparency = entry.button == side_button and 0 or 1
+                entry.button.TextColor3 = entry.button == side_button and PINK or TEXT
+                for _, item in pairs(entry.subs) do item.Visible = entry.button == side_button end
+            end
+            heading.Text, about.Text = tab[1], tab[2]
+            show(pages[1], subs[1])
+        end
+        table.insert(tab_buttons, { button = side_button, subs = subs })
+        side_button.Activated:Connect(open)
+        first_open = first_open or open
+    end
+end
+side.CanvasSize = UDim2.fromOffset(0, side_y)
+make("Frame", body, SIDE, 0, 1, H - 26).BackgroundColor3 = LINE
+first_open()
+
+-- drag by the title (mouse and touch)
+local drag, drag_start, frame_start
+local connections = {
+    UserInputService.InputChanged:Connect(function(input)
+        if not drag then return end
+        if input == drag or (drag.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local delta = input.Position - drag_start
+            frame.Position = UDim2.new(frame_start.X.Scale, frame_start.X.Offset + delta.X,
+                frame_start.Y.Scale, frame_start.Y.Offset + delta.Y)
+        end
+    end),
+    UserInputService.InputEnded:Connect(function(input)
+        if input == drag then drag = nil end
+    end),
+    UserInputService.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.KeyCode == Enum.KeyCode.Insert then
+            frame.Visible = not frame.Visible
+        elseif input.KeyCode == Enum.KeyCode.Delete then
+            for _, reset in ipairs(resets) do reset() end
+        end
+    end),
+}
+title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        drag, drag_start, frame_start = input, input.Position, frame.Position
+    end
+end)
+gui.Destroying:Connect(function()
+    for _, connection in ipairs(connections) do connection:Disconnect() end
+end)
+gui.Parent = PlayerGui
+
+-- touch: shrink to fit and add a show/hide button
+if UserInputService.TouchEnabled then
+    local scale = Instance.new("UIScale")
+    scale.Parent = frame
+    local function fit()
+        local screen = gui.AbsoluteSize
+        if screen.X > 0 and screen.Y > 0 then
+            scale.Scale = math.min(1, (screen.X - 16) / (W + 4), (screen.Y - 56) / H)
+        end
+    end
+    gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    fit()
+    local show_button = button(gui, 0, 0, 60, 28, "PSX", function() frame.Visible = not frame.Visible end)
+    show_button.AnchorPoint = Vector2.new(0.5, 0)
+    show_button.Position = UDim2.new(0.5, 0, 0, 4)
+    show_button.BackgroundColor3 = PINK
+end
+
+-- ===== working part 1: anti AFK, 3D off, FPS cap =====
+local alive = true
+local RunService = game:GetService("RunService")
+local function ctl(key)
+    return assert(controls[key], "missing control: " .. key)
+end
+
+local idle = Player.Idled:Connect(function()
+    if not ctl("🥚 Hatch/Anti-AFK").get() then return end
+    local ok, err = pcall(function()
+        local user = game:GetService("VirtualUser")
+        user:CaptureController()
+        user:ClickButton2(Vector2.new())
+    end)
+    if not ok then warn("[PSX] anti AFK: " .. tostring(err)) end
+end)
+ctl("🛠️ Settings/3D World off").changed = function(on)
+    pcall(RunService.Set3dRenderingEnabled, RunService, not on)
+end
+for _, fps in ipairs({ "15", "30", "60", "144", "Max" }) do
+    ctl("🔧 Extras/" .. fps).click = function()
+        if setfpscap then setfpscap(tonumber(fps) or 1000) end
+    end
+end
+
+-- ===== working part 2: auto farm (game calls taken from the full script) =====
+local STALL_TIME, SKIP_TIME, NEAR, ZONE_RETRY = 12, 8, 30, 15
+local start = ctl("🌾 Farm/START")
+local status = ctl("🌾 Farm/Idle").item
+local counter = ctl("🌾 Farm/Broken: 0 coins, 0 chests").item
+local function option(name) return ctl("🌾 Farm/" .. name).get() end
+for _, name in ipairs({ "Farm coins", "Break chests", "Chests first", "Move to targets" }) do
+    ctl("🌾 Farm/" .. name).set(true)
+end
+
+local library, coins
+local run_id, world, zone = 0, nil, nil
+local held, busy, skip = {}, {}, {} -- coin id -> target, pet uid -> coin id, coin id -> retry time
+local broken_coins, broken_chests = 0, 0
+local click_mode, joined, refused = false, false, 0
+
+local function release(id)
+    local target = held[id]
+    if not target then return end
+    held[id] = nil
+    local here = target.folder.Parent == coins
+    for _, uid in ipairs(target.pets) do
+        busy[uid] = nil
+        if here then pcall(library.Network.Fire, "Change Pet Target", uid, "Player") end
+    end
+    if here and not click_mode and #target.pets > 0 then
+        task.spawn(pcall, library.Network.Invoke, "Leave Coin", id, target.pets)
+    end
+end
+local function release_all()
+    local ids = {}
+    for id in pairs(held) do table.insert(ids, id) end
+    for _, id in ipairs(ids) do release(id) end
+    table.clear(busy)
+end
+
+local function stop(message)
+    run_id = run_id + 1
+    if library then release_all() end
+    if start.get() then start.set(false) end
+    status.Text = message or "Stopped"
+end
+
+local function body_parts()
+    local character = Player.Character
+    return character, character and character:FindFirstChild("HumanoidRootPart"),
+        character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function teleport()
+    if not zone then status.Text = "Pick a zone first" return false end
+    if not library.WorldCmds.HasArea(zone) then status.Text = "Zone is locked" return false end
+    if not library.WorldCmds.CanDoAction() then status.Text = "Game is busy" return false end
+    local ok, err = pcall(function()
+        if library.WorldCmds.Get() ~= world then
+            status.Text = "Loading world..."
+            if library.WorldCmds.Load(world) == false then error("world load refused", 0) end
+        end
+        local pad = library.WorldCmds.GetMap().Teleports:FindFirstChild(zone)
+        if not pad then error("no teleport pad", 0) end
+        local character, root, humanoid = body_parts()
+        if not (root and humanoid) then error("no character", 0) end
+        character:PivotTo(pad.CFrame + pad.CFrame.UpVector * (humanoid.HipHeight + root.Size.Y / 2))
+        library.Network.Fire("Performed Teleport")
+    end)
+    status.Text = ok and ("At " .. zone) or ("TP failed: " .. tostring(err))
+    if not ok then warn("[PSX farm] " .. tostring(err)) end
+    return ok
+end
+
+-- nil when the list cannot be read, so it is never mistaken for "no pets"
+local function equipped_uids()
+    local list, entries = {}, 0
+    local ok = pcall(function()
+        for key, value in pairs(library.PetCmds.GetEquipped()) do
+            entries = entries + 1
+            local uid = (type(value) == "table" and value.uid) or (type(value) == "string" and value)
+                or (type(key) == "string" and key) or nil
+            if uid then table.insert(list, uid) end
+        end
+    end)
+    if not ok or #list < entries then return nil end
+    return list
+end
+
+local function candidates(position)
+    local found, loaded = {}, 0
+    for _, folder in ipairs(coins:GetChildren()) do
+        local name, coin = folder:GetAttribute("Name"), folder:FindFirstChild("Coin")
+        local health = folder:GetAttribute("Health")
+        if name and coin and health and health > 0 and folder:GetAttribute("Area") == zone then
+            loaded = loaded + 1
+            local info = library.Directory.Coins[name]
+            local sound = info and info.landSound
+            local chest = sound == "chest" or sound == "cardboard_chest" or sound == "safe" or sound == "vault"
+                or sound == "special" or string.find(string.lower(name), "chest", 1, true) ~= nil
+            local wanted
+            if chest then wanted = option("Break chests") else wanted = option("Farm coins") end
+            if wanted and folder:GetAttribute("HasLanded") and not coin:GetAttribute("PreventClick")
+                and (skip[folder.Name] or 0) <= os.clock() then
+                local boss = chest and option("Prioritize boss chests")
+                    and ((info and info.scaleHealth == false) or string.find(name, "Giant ", 1, true) ~= nil)
+                table.insert(found, { id = folder.Name, folder = folder, coin = coin, chest = chest,
+                    boss = boss == true, health = health, distance = (coin.Position - position).Magnitude })
+            end
+        end
+    end
+    local chests_first = option("Chests first")
+    table.sort(found, function(a, b)
+        if a.boss ~= b.boss then return a.boss end
+        if chests_first and a.chest ~= b.chest then return a.chest end
+        if a.health ~= b.health then return a.health < b.health end
+        return a.distance < b.distance
+    end)
+    return found, loaded
+end
+
+local function hold(target, uids)
+    local entry = held[target.id]
+    if not entry then
+        entry = { folder = target.folder, chest = target.chest, pets = {}, health = target.health,
+            changed = os.clock(), damaged = false }
+        held[target.id] = entry
+    end
+    for _, uid in ipairs(uids) do
+        table.insert(entry.pets, uid)
+        busy[uid] = target.id
+    end
+end
+
+local function send_pets(target, uids, my_run)
+    local character, root = body_parts()
+    if option("Move to targets") and root and next(held) == nil
+        and (target.coin.Position - root.Position).Magnitude > NEAR then
+        character:PivotTo(CFrame.new(target.coin.Position + Vector3.new(0, 5, 6)))
+        root.AssemblyLinearVelocity = Vector3.new()
+        task.wait(0.4)
+        if my_run ~= run_id or target.folder.Parent ~= coins then return end
+    end
+    if click_mode then
+        if #uids > 1 then
+            library.Signal.Fire("Group Select Coin", target.folder)
+            hold(target, uids)
+        else
+            library.Signal.Fire("Select Coin", target.folder)
+            hold(target, uids)
+        end
+        return
+    end
+    local ok, reply = pcall(library.Network.Invoke, "Join Coin", target.id, uids)
+    local accepted = {}
+    if ok and type(reply) == "table" then
+        local listed = {}
+        for _, value in pairs(reply) do
+            if type(value) == "string" then listed[value] = true end
+        end
+        for _, uid in ipairs(uids) do
+            if reply[uid] or listed[uid] then table.insert(accepted, uid) end
+        end
+    elseif ok and reply == true then
+        accepted = uids
+    end
+    if my_run ~= run_id then
+        if #accepted > 0 then pcall(library.Network.Invoke, "Leave Coin", target.id, accepted) end
+        return
+    end
+    if #accepted == 0 then
+        skip[target.id] = os.clock() + SKIP_TIME
+        refused = refused + 1
+        warn("[PSX farm] Join Coin accepted no pet: " .. tostring(reply))
+        -- never worked in this session: fall back to the game's click signal
+        if not joined and refused >= 4 then click_mode = true end
+        return
+    end
+    joined = true
+    hold(target, accepted)
+    for _, uid in ipairs(accepted) do
+        pcall(library.Network.Fire, "Change Pet Target", uid, "Coin", target.id)
+        pcall(library.Network.Fire, "Farm Coin", target.id, uid)
+    end
+end
+
+local function check_targets(equipped)
+    local still, ids = {}, {}
+    for _, uid in ipairs(equipped) do still[uid] = true end
+    for id in pairs(held) do table.insert(ids, id) end
+    for _, id in ipairs(ids) do
+        local target = held[id]
+        local health = target.folder:GetAttribute("Health")
+        if target.folder.Parent ~= coins or (health and health <= 0) then
+            if target.damaged or (health and health <= 0) then
+                if target.chest then broken_chests = broken_chests + 1 else broken_coins = broken_coins + 1 end
+            end
+            release(id)
+        else
+            if health and health < target.health then
+                target.health, target.changed, target.damaged = health, os.clock(), true
+            end
+            for i = #target.pets, 1, -1 do
+                if not still[target.pets[i]] then
+                    busy[target.pets[i]] = nil
+                    table.remove(target.pets, i)
+                end
+            end
+            if #target.pets == 0 then
+                held[id] = nil
+            elseif os.clock() - target.changed > STALL_TIME then
+                release(id)
+                skip[id] = os.clock() + SKIP_TIME
+            end
+        end
+    end
+end
+
+local function free_of(equipped)
+    local list = {}
+    for _, uid in ipairs(equipped) do
+        if not busy[uid] then table.insert(list, uid) end
+    end
+    return list
+end
+
+local function assign(found, equipped, my_run)
+    local split = option("Split pets")
+    if option("Chests first") then
+        for _, target in ipairs(found) do
+            if target.chest and not held[target.id] then
+                local plain = {}
+                for id, entry in pairs(held) do
+                    if not entry.chest then table.insert(plain, id) end
+                end
+                for _, id in ipairs(plain) do release(id) end
+                break
+            end
+        end
+    end
+    if not split then
+        local free = free_of(equipped)
+        if #free == 0 then return end
+        for _, target in ipairs(found) do
+            if held[target.id] then send_pets(target, free, my_run) return end
+        end
+        if next(held) == nil and found[1] then send_pets(found[1], free, my_run) end
+        return
+    end
+    for _, target in ipairs(found) do
+        local free = free_of(equipped)
+        if my_run ~= run_id or #free == 0 then return end
+        if not held[target.id] and target.folder.Parent == coins then send_pets(target, { free[1] }, my_run) end
+    end
+    local free = free_of(equipped) -- fewer breakables than pets: the rest help on one
+    for _, target in ipairs(found) do
+        if #free > 0 and held[target.id] then send_pets(target, free, my_run) return end
+    end
+end
+
+local function run(my_run)
+    local zone_ready = 0
+    while alive and my_run == run_id do
+        local _, root = body_parts()
+        local equipped = equipped_uids()
+        if not root then
+            status.Text = "Waiting for character"
+        elseif not equipped then
+            status.Text = "Cannot read equipped pets"
+        elseif #equipped == 0 then
+            release_all()
+            status.Text = "No pets equipped"
+        elseif library.WorldCmds.CanDoAction() then
+            if library.WorldCmds.Get() ~= world then
+                release_all()
+                teleport()
+            else
+                check_targets(equipped)
+                local found, loaded = candidates(root.Position)
+                if loaded == 0 and os.clock() >= zone_ready then
+                    zone_ready = os.clock() + ZONE_RETRY
+                    teleport()
+                else
+                    assign(found, equipped, my_run)
+                    if my_run == run_id then
+                        status.Text = zone .. ": " .. loaded .. " loaded" .. (click_mode and " (click)" or "")
+                    end
+                end
+            end
+        end
+        if my_run ~= run_id then return end
+        counter.Text = "Broken: " .. broken_coins .. " coins, " .. broken_chests .. " chests"
+        task.wait(0.25)
+    end
+end
+
+start.changed = function(on)
+    if not on then return stop("Stopped") end
+    if not library then return stop("Library not loaded") end
+    if not zone then return stop("Pick a zone first") end
+    if not library.WorldCmds.HasArea(zone) then return stop("Zone is locked") end
+    run_id = run_id + 1
+    click_mode, joined, refused = false, false, 0
+    table.clear(skip)
+    local my_run = run_id
+    task.spawn(function()
+        local ok, err = pcall(run, my_run)
+        if not ok and my_run == run_id then
+            warn("[PSX farm] " .. tostring(err))
+            stop("Error, see console")
+        end
+    end)
+end
+
+-- ===== world and zone pickers =====
+local world_control, zone_control = ctl("🌾 Farm/World: (demo)"), ctl("🌾 Farm/Zone: pick one")
+local function world_name()
+    local info = library.Directory.Worlds[world]
+    return "World: " .. tostring(info and info.display or world)
+end
+local function next_of(list, current)
+    return list[(table.find(list, current) or 0) % #list + 1]
+end
+world_control.click = function()
+    if not library then return end
+    local used, names = {}, {}
+    for _, area in pairs(library.Directory.Areas) do used[area.world] = true end
+    for name, info in pairs(library.Directory.Worlds) do
+        if used[name] and not info.disabled then table.insert(names, name) end
+    end
+    table.sort(names, function(a, b)
+        return (library.Directory.Worlds[a].worldOrder or 0) < (library.Directory.Worlds[b].worldOrder or 0)
+    end)
+    if #names == 0 then return end
+    if start.get() then stop("Stopped: world changed") end
+    world, zone = next_of(names, world), nil
+    world_control.item.Text, zone_control.item.Text = world_name(), "Zone: pick one"
+end
+zone_control.click = function()
+    if not library then return end
+    local names = {}
+    for name, area in pairs(library.Directory.Areas) do
+        if area.world == world and not area.isShop and library.WorldCmds.HasArea(name) then
+            table.insert(names, name)
+        end
+    end
+    table.sort(names, function(a, b)
+        return (library.Directory.Areas[a].id or 0) < (library.Directory.Areas[b].id or 0)
+    end)
+    if #names == 0 then status.Text = "No unlocked zone here" return end
+    if start.get() then stop("Stopped: zone changed") end
+    zone = next_of(names, zone)
+    zone_control.item.Text = "Zone: " .. zone
+end
+ctl("🌾 Farm/Teleport to zone").click = function()
+    if library then teleport() end
+end
+
+gui.Destroying:Connect(function()
+    alive = false
+    run_id = run_id + 1
+    idle:Disconnect()
+    if library then release_all() end
+    pcall(RunService.Set3dRenderingEnabled, RunService, true)
+end)
+
+task.spawn(function()
+    status.Text = "Loading Library..."
+    local ok, result = pcall(function()
+        local framework = game:GetService("ReplicatedStorage"):WaitForChild("Framework", 15)
+        local module = framework:WaitForChild("Library", 15)
+        local loaded, value = pcall(require, module)
+        if not loaded and setthreadidentity and getthreadidentity then
+            local previous = getthreadidentity()
+            setthreadidentity(2)
+            loaded, value = pcall(require, module)
+            setthreadidentity(previous)
+        end
+        assert(loaded, value)
+        coins = value.Things:WaitForChild("Coins", 15)
+        assert(coins, "Things.Coins not found")
+        return value
+    end)
+    if not ok then
+        warn("[PSX farm] " .. tostring(result))
+        status.Text = "Library failed, see console"
+        return
+    end
+    library = result
+    world = library.WorldCmds.Get()
+    world_control.item.Text = world_name()
+    status.Text = "Pick a zone"
+end)
